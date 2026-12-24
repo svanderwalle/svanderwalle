@@ -1,0 +1,28 @@
+simulation:
+  draws: 50000
+  backtest_draws: 2000
+  seed: 42
+  keep_draw_runs: 8
+training:
+  seasons_back: 3
+  season_types: ["Regular Season", "Playoffs"]
+  min_history_games: 8
+  folds: 5
+  fold_days: 30
+  min_train_player_games: 4000
+gates:
+  # Proposed starting criteria. They decide whether a probability may be called supported.
+  min_bucket_player_games: 200
+  max_bucket_gap: 0.04
+  max_ece: 0.03
+  must_beat_baselines: true
+confidence:
+  min_games_high: 40
+  min_games_medium: 15
+  max_interval_width_high: 0.16
+  max_interval_width_medium: 0.26
+  max_minutes_sd_high: 6.5
+  max_minutes_sd_medium: 9.5
+  max_absence_days_medium: 21
+severe_miss_margin: 5
+use_market_spread: true

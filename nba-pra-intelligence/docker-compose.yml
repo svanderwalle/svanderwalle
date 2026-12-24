@@ -1,0 +1,36 @@
+# Always-on setup. See docs/server_setup.md.
+#   docker compose up -d --build                      web app only (demo or live)
+#   docker compose --profile live up -d --build       web app and scheduled jobs (live)
+name: pra
+
+x-app: &app
+  build: {context: ., dockerfile: infra/Dockerfile}
+  image: nba-pra-intelligence:local
+  env_file: .env
+  volumes: [pra-data:/srv/data]
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  app:
+    <<: *app
+    environment:
+      APP_BIND_HOST: 0.0.0.0   # inside the container only; the line below keeps it on this machine
+      APP_PORT: "8000"
+      APP_DATA_DIR: /srv/data
+      APP_ACCESS_TOKEN: ${APP_ACCESS_TOKEN:?Set APP_ACCESS_TOKEN in .env to a long random value}
+    ports: ["127.0.0.1:${APP_PORT:-8000}:8000"]
+
+  scheduler:
+    <<: *app
+    profiles: [live]
+    environment: {APP_DATA_DIR: /srv/data}
+    command: [python, -m, app.cli, scheduler]
+    healthcheck: {disable: true}
+
+volumes:
+  pra-data:

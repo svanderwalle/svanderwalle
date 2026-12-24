@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+python-multipart
+pydantic
+pydantic-settings
+pyyaml
+numpy
+pandas
+scipy
+scikit-learn
+joblib
+requests
+nba_api
+pdfplumber
+tzdata

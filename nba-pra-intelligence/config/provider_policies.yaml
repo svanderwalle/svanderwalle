@@ -1,0 +1,45 @@
+nba_stats:
+  label: NBA Stats (nba_api)
+  cost: free
+  key_required: false
+  min_seconds_between_requests: 2.0
+  timeout_seconds: 45
+  capabilities: [schedule, players, player game logs, team game logs, final box scores]
+  limitations: >
+    Unofficial client for a public endpoint. It often refuses cloud and data-center addresses.
+nba_injuries:
+  label: NBA official injury report
+  cost: free
+  key_required: false
+  min_seconds_between_requests: 2.0
+  timeout_seconds: 30
+  landing_pages:
+    - https://www.nba.com/injury-report
+    - https://www.nba.com/players/injury-report
+    - https://official.nba.com/nba-injury-report-2026-27-season/
+  allowed_pdf_hosts: [ak-static.cms.nba.com, official.nba.com, www.nba.com]
+  capabilities: [player availability by game]
+  limitations: Not submitted means unknown, never healthy. A status is not a minutes forecast.
+balldontlie:
+  label: BALLDONTLIE (free tier)
+  cost: free
+  key_required: true
+  requests_per_minute: 4          # documented limit 5, kept below it
+  timeout_seconds: 20
+  allowed_paths: [/v1/teams, /v1/players, /v1/games]
+  capabilities: [teams, players, games]
+  limitations: Stats, injuries, lineups, odds and props are paid and are never requested.
+odds_api:
+  label: The Odds API (free tier)
+  cost: free
+  key_required: true
+  timeout_seconds: 20
+  book_aliases: {espnbet: thescore_bet}
+  capabilities: [game lines, alternate PRA lines where offered]
+  limitations: 500 credits a month. Michigan coverage is unproven until you compare lines with the app.
+manual:
+  label: Manual quotes
+  cost: free
+  key_required: false
+  capabilities: [owner-observed prices, owner-observed availability]
+  limitations: Recorded as manual. Not a live feed and not confirmed by the bookmaker.
