@@ -181,14 +181,13 @@ def post_parlay(con: Con, body: ParlayRequest) -> dict:
 
 
 @app.get("/api/research/parlays/latest")
-def latest_parlay(con: Con, date: str, profile: Literal["conservative", "higher_risk"], floor: float | None = None) -> dict:
+def latest_parlay(con: Con, date: str, profile: Literal["conservative", "higher_risk"], floor: float | None = None) -> dict | None:
+    """The newest ticket for this slate and floor, or null when none has been built."""
     run = pipeline.latest_run(con, views.parse_day(date))
     floor = floor or load_yaml("profiles")["profiles"][profile]["min_hit_probability"]
     r = run and one(con, "SELECT * FROM parlay_runs WHERE run_id=? AND profile=? AND floor=? ORDER BY rowid DESC LIMIT 1",
                     (run["run_id"], profile, floor))
-    if not r:
-        raise HTTPException(404, "No ticket has been built for this slate and floor yet.")
-    return views.ticket_view(con, r)
+    return views.ticket_view(con, r) if r else None
 
 
 def _parlay(con: sqlite3.Connection, parlay_id: str) -> dict:

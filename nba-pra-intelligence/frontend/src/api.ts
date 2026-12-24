@@ -34,7 +34,7 @@ export const upload = <T,>(path: string, file: File) => {
 export function useGet<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(path != null)
   const seq = useRef(0)
   const reload = useCallback(async () => {
     if (!path) return

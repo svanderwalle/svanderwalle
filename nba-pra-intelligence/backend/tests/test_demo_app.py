@@ -238,6 +238,7 @@ def test_missing_things(api):
     get(api, "/nope", 404)
     get(api, "/slate?date=yesterday", 422)
     assert get(api, "/slate?date=2030-01-01")["games"] == []
+    assert get(api, "/research/parlays/latest?date=2030-01-01&profile=conservative") is None
 
 
 def test_requests_from_elsewhere_are_refused(api):

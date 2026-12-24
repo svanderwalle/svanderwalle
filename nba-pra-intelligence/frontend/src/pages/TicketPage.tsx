@@ -51,9 +51,9 @@ export function TicketPage({ profile, meta, date, version, open, go }: { profile
   useEffect(() => {
     let live = true
     setBusy(true)
-    get<Ticket>(`/research/parlays/latest?date=${date}&profile=${profile}&floor=${floor}`)
-      .then((x) => { if (live) { setT(x); setError(null) } })
-      .catch((e: ApiError) => { if (!live) return; if (e.status === 404 && floor !== cfg.floor) return build(); setError(e); setT(null) })
+    get<Ticket | null>(`/research/parlays/latest?date=${date}&profile=${profile}&floor=${floor}`)
+      .then((x) => { if (!live) return; if (!x && floor !== cfg.floor) return build(); setT(x); setError(null) })
+      .catch((e: ApiError) => { if (live) { setError(e); setT(null) } })
       .finally(() => { if (live) setBusy(false) })
     return () => { live = false }
   }, [date, profile, floor, version])
@@ -73,7 +73,8 @@ export function TicketPage({ profile, meta, date, version, open, go }: { profile
           <button onClick={() => go('/compare')}>Compare tickets</button>
         </div>
       </div>
-      {error && <Notice tone={error.status === 404 || error.status === 409 ? 'warn' : 'bad'} title="No ticket to show">{error.message}</Notice>}
+      {error && <Notice tone={error.status === 409 ? 'warn' : 'bad'} title="No ticket to show">{error.message}</Notice>}
+      {!t && !error && !busy && <Notice tone="warn" title="No ticket yet">Refresh this day's slate on the Dashboard first. Tickets are built from its forecast.</Notice>}
       {t && s && (
         <>
           {t.state === 'blocked' && <Notice tone="bad" title="The final review rejected this ticket"><ul>{t.review.map((r) => <li key={r}>{r}</li>)}</ul></Notice>}
