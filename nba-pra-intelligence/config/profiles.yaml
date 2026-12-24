@@ -1,0 +1,46 @@
+# Product choices, not validated accuracy settings.
+coverage:
+  top_players_per_team: 4
+markets:
+  sportsbook: thescore_bet
+  jurisdiction: US-MI
+  allowed_market: player_pra
+  period: full_game
+  milestone_increment: 5
+profiles:
+  conservative:
+    label: "Parlay 1: Conservative"
+    target_legs: 20
+    min_hit_probability: 0.70
+    selectable_minimums: [0.70]
+    preferred_probability_min: 0.70
+    allowed_confidence: [high, medium]
+    require_resolved_availability: true
+    payout_weight: 0.25         # mostly joint reliability, some price
+  higher_risk:
+    label: "Parlay 2: Higher risk"
+    target_legs: 20
+    min_hit_probability: 0.55
+    selectable_minimums: [0.55, 0.60]
+    preferred_probability_min: 0.60
+    allowed_confidence: [high, medium]
+    require_resolved_availability: true
+    payout_weight: 1.0          # rank on probability x payout
+common:
+  max_legs_per_player: 1
+  max_legs_per_game: 5
+  matchup_coverage_bonus: 0.03  # soft preference, log-probability units
+  modeled_ev_floor: 0.0
+  exclude_negative_ev: true
+  require_calibrated_model: true
+  automatic_wagering: false
+settlement:
+  # Set verified: true only after reading the current theScore Bet Michigan house rules yourself.
+  verified: false
+  rule_version: unverified
+  nonparticipation_voids: null
+  overtime_counts: null
+book_coverage:
+  # API quotes stay blocked until this many have been compared with the app by the owner.
+  min_matched_quotes: 5
+  max_american_cents_difference: 10

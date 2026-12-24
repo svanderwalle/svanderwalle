@@ -1,0 +1,3 @@
+quote_max_age_minutes: 15
+injury_report_max_age_minutes: 360
+stats_max_age_hours: 36

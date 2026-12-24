@@ -1,0 +1,10 @@
+# Times are in APP_TIMEZONE.
+daily:
+  - {at: "09:00", job: morning}
+  - {at: "15:00", job: afternoon}
+pregame:
+  every_minutes: 60
+  final_minutes_before_tip: 20
+weekly_model:
+  weekday: 1       # Monday=0
+  at: "05:00"

@@ -1,0 +1,167 @@
+# One entry per worker. tests/test_ops.py checks that each callable, provider and test file exists.
+# A worker is a plain Python function run by backend/app/orchestration/dag.py. None of them calls an AI service.
+defaults:
+  owner: local operator
+  logging: [run_id, task_id, attempt, status, message, output_hash, started_at, finished_at]   # table task_runs
+  timeout: Each provider request has its own limit in provider_policies.yaml. Local steps have none.
+workers:
+  - id: nba_data_ingestion
+    name: NBA Data Ingestion
+    objective: "Download the schedule, rosters and box scores in league-wide pulls."
+    callable: app.agents.pipeline:ingest_stats
+    providers: ["nba_stats"]
+    inputs: ["season", "slate date"]
+    outputs: ["games", "players", "team_roster_history", "player_boxscores", "team_boxscores", "ingestion_snapshots"]
+    guardrails: ["Never one request per player", "Never replace good data with an empty response"]
+    failure_codes: ["blocked", "timeout", "unreachable", "unexpected_response"]
+    tests: test_providers.py
+  - id: data_quality
+    name: Data Engineering and QA
+    objective: "Reconcile player totals with team totals and record every difference."
+    callable: app.agents.pipeline:quality_check
+    providers: []
+    inputs: ["player_boxscores", "team_boxscores"]
+    outputs: ["data_quality_events"]
+    guardrails: ["Record problems, never edit a box score to fit"]
+    failure_codes: ["BLOCKED: no games"]
+    tests: test_providers.py
+  - id: injury_intelligence
+    name: Injury Intelligence
+    objective: "Read the official injury report as it stood at a point in time."
+    callable: app.agents.pipeline:ingest_injuries
+    providers: ["nba_injuries"]
+    inputs: ["report PDF"]
+    outputs: ["injury_reports", "injuries"]
+    guardrails: ["Not submitted is unknown, never healthy", "No diagnosis and no guessed file names"]
+    failure_codes: ["blocked", "unexpected_response"]
+    tests: test_providers.py
+  - id: rotation_intelligence
+    name: Rotation Intelligence
+    objective: "Measure minutes left by absent players and taken back by returning ones."
+    callable: app.modeling.features:_rotation
+    providers: []
+    inputs: ["earlier box scores", "availability"]
+    outputs: ["vacated and returning minutes per player"]
+    guardrails: ["Uses only games before the slate"]
+    failure_codes: []
+    tests: test_model.py
+  - id: player_performance
+    name: Player Performance
+    objective: "Summarise recent windows, rates and how often a player falls short."
+    callable: app.agents.slate:windows
+    providers: []
+    inputs: ["player_boxscores"]
+    outputs: ["last 5, 10, 20, 40, season and head-to-head summaries"]
+    guardrails: ["Games not played are never counted as zeros"]
+    failure_codes: []
+    tests: test_domain.py
+  - id: team_matchup
+    name: Team Matchup
+    objective: "Estimate what an opponent allows each position, pulled toward the league."
+    callable: app.modeling.features:_opponent_allowance
+    providers: []
+    inputs: ["earlier box scores"]
+    outputs: ["opponent factors"]
+    guardrails: ["Small samples are shrunk"]
+    failure_codes: []
+    tests: test_model.py
+  - id: game_environment
+    name: Game Environment
+    objective: "Estimate pace, rest and expected margin."
+    callable: app.modeling.features:_team_features
+    providers: []
+    inputs: ["team_boxscores", "schedule"]
+    outputs: ["pace, rest and strength features"]
+    guardrails: ["A market spread is used only when it was stored before the cutoff"]
+    failure_codes: []
+    tests: test_model.py
+  - id: player_coverage
+    name: Player Coverage
+    objective: "Check that every team shows its leading players, with a reason for each one left out."
+    callable: app.agents.pipeline:coverage_check
+    providers: []
+    inputs: ["forecasts"]
+    outputs: ["coverage_audit", "data_quality_events"]
+    guardrails: ["A gap is reported, never hidden"]
+    failure_codes: ["coverage_gap"]
+    tests: test_demo_app.py
+  - id: sportsbook_market
+    name: Sportsbook Market
+    objective: "Collect exact prices inside the free credit budget."
+    callable: app.agents.pipeline:ingest_markets
+    providers: ["odds_api"]
+    inputs: ["event list", "quota ledger"]
+    outputs: ["market_quotes", "provider_quota_ledger"]
+    guardrails: ["Reserve a credit before every paid request", "Never infer a price", "Never log in to a bookmaker"]
+    failure_codes: ["quota_exhausted", "no_offers", "invalid_key"]
+    tests: test_quota.py
+  - id: forecast_and_simulation
+    name: Forecast and Simulation
+    objective: "Forecast minutes and production, then simulate each game as a whole."
+    callable: app.agents.pipeline:forecast_players
+    providers: []
+    inputs: ["feature frames", "champion model"]
+    outputs: ["draws, probability ladders and ranges"]
+    guardrails: ["Same inputs and seed give the same answer", "Minutes add up to the team total"]
+    failure_codes: ["BLOCKED: no model"]
+    tests: test_model.py
+  - id: historical_validation
+    name: Historical Validation
+    objective: "Score forecasts on games the model had not seen."
+    callable: app.modeling.validate:walk_forward
+    providers: []
+    inputs: ["all stored box scores"]
+    outputs: ["model report", "calibration_metrics"]
+    guardrails: ["Train strictly before test", "Several lines for one player count once"]
+    failure_codes: ["gate failure"]
+    tests: test_demo_app.py
+  - id: correlation_research
+    name: Correlation Research
+    objective: "Estimate how legs in one game move together."
+    callable: app.agents.tickets:joint
+    providers: []
+    inputs: ["shared draws"]
+    outputs: ["joint probability"]
+    guardrails: ["Never multiply same-game legs as if unrelated"]
+    failure_codes: []
+    tests: test_tickets.py
+  - id: candidate_builder
+    name: Candidate Builder
+    objective: "Assemble each ticket from lines that pass every hard check."
+    callable: app.agents.pipeline:build_ticket
+    providers: []
+    inputs: ["ladders", "market_quotes"]
+    outputs: ["parlay_runs", "parlay_legs"]
+    guardrails: ["Floors are compared at full precision", "Fewer legs rather than weaker ones"]
+    failure_codes: []
+    tests: test_tickets.py
+  - id: independent_review
+    name: Independent Review
+    objective: "Recompute a finished ticket from raw values and block it if anything disagrees."
+    callable: app.agents.tickets:review
+    providers: []
+    inputs: ["ticket legs"]
+    outputs: ["review findings"]
+    guardrails: ["Trusts no upstream result"]
+    failure_codes: ["blocked"]
+    tests: test_tickets.py
+  - id: postgame_audit
+    name: Postgame Audit
+    objective: "Settle paper tickets and split each miss into minutes and production."
+    callable: app.agents.pipeline:postgame
+    providers: ["nba_stats"]
+    inputs: ["frozen forecasts", "final box scores"]
+    outputs: ["settlements", "error_attribution"]
+    guardrails: ["Published forecasts never change", "No cause is claimed without evidence in the box score"]
+    failure_codes: ["unreachable"]
+    tests: test_demo_app.py
+  - id: model_improvement
+    name: Model Improvement
+    objective: "Train a challenger and promote it only when the gates pass."
+    callable: app.modeling.registry:train
+    providers: []
+    inputs: ["all stored box scores"]
+    outputs: ["model_registry", "model_promotion_reviews"]
+    guardrails: ["Gates decide, not the model that was trained"]
+    failure_codes: ["rejected"]
+    tests: test_demo_app.py
