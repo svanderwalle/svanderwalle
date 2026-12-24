@@ -16,7 +16,7 @@ from ..clock import iso, real_now
 from ..config import get_settings
 from ..db import insert, one, rows, tx
 from .base import ProviderError, RateGate, http_get, policy, record_health, save_snapshot
-from .identity import match_player, match_team, squash
+from .identity import match_player, match_team, may_be_on_roster, squash
 
 SOURCE = "nba_injuries"
 ET = ZoneInfo("America/New_York")
@@ -26,6 +26,7 @@ COLUMNS = ["date", "time", "matchup", "team", "player", "status", "reason"]
 HEADERS = {"date": ("Game", "Date"), "time": ("Game", "Time"), "matchup": ("Matchup",), "team": ("Team",),
            "player": ("Player", "Name"), "status": ("Current", "Status"), "reason": ("Reason",)}
 STAMP = re.compile(r"Injury\s*Report:?\s*(\d{2}/\d{2}/\d{2,4})\s*(\d{1,2}:\d{2})\s*([AP]M)", re.I)
+FOOTER = re.compile(r"Page\s*\d+\s*of\s*\d+$", re.I)
 
 
 @dataclass
@@ -81,9 +82,11 @@ def parse_pdf(body: bytes) -> Report:
             if edges is None:
                 continue
             header_top = next((w["top"] for w in words if w["text"] == "Matchup"), -1)
+            # A footer sits under the team column, so reading it as a row would end the current team's list.
+            footers = [x["top"] for x in page.extract_text_lines() if FOOTER.match(x["text"].strip())]
             lines: dict[float, dict[str, list[str]]] = {}
             for w in sorted(words, key=lambda w: (w["top"], w["x0"])):
-                if w["top"] <= header_top + 3 or re.match(r"Page\d*$", w["text"]):
+                if w["top"] <= header_top + 3 or any(abs(w["top"] - f) < 3 for f in footers):
                     continue
                 top = next((t for t in lines if abs(t - w["top"]) < 3), w["top"])
                 col = max((c for c in COLUMNS if edges[c] <= w["x0"] + 3), key=lambda c: edges[c], default="date")
@@ -92,7 +95,7 @@ def parse_pdf(body: bytes) -> Report:
             orphans: list[tuple[float, str]] = []
             for top, cells in sorted(lines.items()):
                 txt = {c: " ".join(v) for c, v in cells.items()}
-                if STAMP.search(" ".join(txt.values())) or re.match(r"Page \d+ of", " ".join(txt.values())):
+                if STAMP.search(" ".join(txt.values())):
                     continue
                 if d := re.search(r"\d{2}/\d{2}/\d{4}", txt.get("date", "")):
                     carry["date"] = datetime.strptime(d[0], "%m/%d/%Y").date().isoformat()
@@ -149,7 +152,9 @@ def store(con: sqlite3.Connection, body: bytes, rep: Report, url: str | None, so
         for r in rep.rows:
             team = match_team(con, r.team)
             pid = match_player(con, r.player, [team], source) if r.player and team else None
-            bad = bool(r.problems) or team is None or not r.game_date or (r.player is not None and pid is None)
+            # A name nobody on the roster shares (often a two-way player) cannot hide a rostered player's status.
+            unplaced = r.player is not None and pid is None and (team is None or may_be_on_roster(con, r.player, team))
+            bad = bool(r.problems) or team is None or not r.game_date or unplaced
             insert(con, "injuries", {
                 "report_id": rid, "game_date": r.game_date, "team_id": team, "player_id": pid,
                 "player_name_raw": r.player, "designation": r.designation if not r.problems else "questionable",
@@ -201,8 +206,11 @@ def availability(con: sqlite3.Connection, game_date: str, team_ids: list[int], a
             WHERE i.team_id=? AND i.game_date=? AND i.reported_at=? AND j.source_name<>'manual'""",
                      (t, game_date, rep)) if rep else []
         submitted = bool(batch) and all(b["designation"] != "not_submitted" for b in batch)
+        # A row whose team could not be read may belong to any team that day.
+        lost = one(con, """SELECT count(*) n FROM injuries i JOIN injury_reports j USING(report_id) WHERE i.team_id IS NULL
+            AND i.reported_at=? AND (i.game_date=? OR i.game_date='') AND j.source_name<>'manual'""", (rep, game_date))["n"]
         teams[t] = {"submitted": submitted, "reported_at": rep,
-                    "unread_rows": sum(b["needs_review"] for b in batch)}
+                    "unread_rows": sum(b["needs_review"] for b in batch) + lost}
         for b in batch:
             if b["player_id"]:
                 players[b["player_id"]] = b

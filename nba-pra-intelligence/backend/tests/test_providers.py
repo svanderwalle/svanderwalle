@@ -1,4 +1,5 @@
 import io
+from datetime import datetime
 
 import pandas as pd
 import pytest
@@ -26,9 +27,16 @@ def make_pdf(lines, header=True, stamp="Injury Report: 01/15/26 05:30 PM"):
         for k, t in {"date": "Game Date", "time": "Game Time", "matchup": "Matchup", "team": "Team", "player": "Player Name",
                      "status": "Current Status", "reason": "Reason"}.items():
             c.drawString(X[k], 530, t)
-    for y, cells in lines:
-        for k, t in cells.items():
-            c.drawString(X[k], y, t)
+    pages = lines if lines and isinstance(lines[0], list) else [lines]
+    for i, page in enumerate(pages, 1):
+        if i > 1:                               # like the real file: later pages repeat the stamp but not the header
+            c.showPage()
+            c.setFont("Helvetica", 8)
+            c.drawString(300, 560, stamp)
+        for y, cells in page:
+            for k, t in cells.items():
+                c.drawString(X[k], y, t)
+        c.drawString(X["team"] - 20, 30, f"Page {i} of {len(pages)}")
     c.save()
     return buf.getvalue()
 
@@ -42,6 +50,32 @@ FULL = [(500, {"date": "01/15/2026", "time": "07:00 (ET)", "matchup": "PEB@NOR",
         (420, {"player": "Nobody, Known", "status": "Out", "reason": "G League"})]
 
 
+def test_team_carries_over_a_page_break(con):
+    rep = nba_injuries.parse_pdf(make_pdf([FULL[:1], [(500, {"player": "Asbury, Jon", "status": "Out", "reason": "Rest"})]]))
+    assert [(r.team, r.player) for r in rep.rows] == [("Pebble Coast", "Larkin, Bo"), ("Pebble Coast", "Asbury, Jon")]
+
+
+def test_unmatched_name_that_could_be_a_teammate_blocks_the_team(con):
+    row = nba_injuries.Row(DAY, "North Quarry", "Kestrel, Ivan", "out", "Rest")       # the roster has Ivo Kestrel
+    nba_injuries.store(con, b"y", nba_injuries.Report(datetime(2026, 1, 15, 17, 30, tzinfo=nba_injuries.ET), [row]), "u")
+    assert nba_injuries.availability(con, DAY, [1], "2026-01-15T23:00:00Z")["teams"][1]["unread_rows"] == 1
+
+
+@pytest.mark.parametrize("stored", ["LA", "Los Angeles"])
+def test_clippers_match_under_either_name(con, stored):
+    con.execute("INSERT INTO teams VALUES(9,'LAC',?,'Clippers')", (stored,))
+    assert match_team(con, "LA Clippers") == match_team(con, "Los Angeles Clippers") == match_team(con, "LAC") == 9
+
+
+def test_row_without_a_known_team_blocks_the_day(con):
+    row = nba_injuries.Row("2026-01-15", "Unreadable", "Larkin, Bo", "out", "Rest")
+    ok = nba_injuries.Row("2026-01-15", "Pebble Coast", "Larkin, Bo", "probable", "Rest")
+    at = datetime(2026, 1, 15, 17, 30, tzinfo=nba_injuries.ET)
+    nba_injuries.store(con, b"x", nba_injuries.Report(at, [ok, row]), "u")
+    team = con.execute("SELECT team_id FROM teams WHERE city='Pebble'").fetchone()[0]
+    assert nba_injuries.availability(con, "2026-01-15", [team], "2026-01-15T23:00:00Z")["teams"][team]["unread_rows"] == 1
+
+
 def test_injury_pdf(con):
     rep = nba_injuries.parse_pdf(make_pdf(FULL))
     assert iso(rep.reported_at) == "2026-01-15T22:30:00Z"
@@ -52,7 +86,8 @@ def test_injury_pdf(con):
     assert nba_injuries.store(con, b"a", rep, "u") == 0             # the same file is stored once
     rows = {r["player_name_raw"]: r for r in db.rows(con, "SELECT * FROM injuries")}
     assert rows["Asbury, Jon"]["player_id"] == 103                  # accents and name order
-    assert rows["Nobody, Known"]["needs_review"] == 1
+    assert rows["Nobody, Known"]["needs_review"] == 0               # shares no name with the roster
+    assert db.one(con, "SELECT 1 x FROM identity_review_queue WHERE raw_value='Nobody, Known'")
     av = nba_injuries.availability(con, DAY, [1, 2], "2026-01-15T23:00:00Z")
     assert av["players"][203]["designation"] == "out" and av["teams"][1]["submitted"]
     before = nba_injuries.availability(con, DAY, [1, 2], "2026-01-15T22:00:00Z")

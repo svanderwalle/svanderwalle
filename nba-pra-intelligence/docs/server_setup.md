@@ -2,7 +2,8 @@
 
 Runs the web app and the scheduled jobs in Docker on one machine. Nothing here costs money.
 
-**Before you start:** Docker with Compose, this repository on the machine, and about 3 GB of free disk. Use a home machine if you can.
+**Before you start:** Docker with Compose, this repository on the machine, and about 3 GB of free disk. Training on data near NBA size took about 90
+seconds and 450 MB of memory in a test, so a mini PC is enough. Use a home machine if you can.
 The NBA's stats site often refuses cloud and data-center addresses.
 
 ## 1. Settings

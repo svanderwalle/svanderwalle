@@ -32,10 +32,12 @@ def person_key(name: str, drop_suffix: bool = False) -> str:
 
 
 def match_team(con: sqlite3.Connection, name: str) -> int | None:
-    key = squash(name)
-    key = TEAM_ALIASES.get(key, key)
+    def plain(x: str) -> str:
+        return TEAM_ALIASES.get(squash(x), squash(x))
+
+    key = plain(name)
     hits = [t["team_id"] for t in rows(con, "SELECT * FROM teams")
-            if key in (squash(t["city"] + t["name"]), squash(t["abbr"]))]
+            if key in (plain(t["city"] + t["name"]), squash(t["abbr"]))]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -53,6 +55,16 @@ def match_player(con: sqlite3.Connection, name: str, team_ids: list[int], provid
         "provider": provider, "kind": "player", "raw_value": name,
         "context": ",".join(map(str, sorted(team_ids))), "created_at": iso(real_now())}, "INSERT OR IGNORE")
     return None
+
+
+def may_be_on_roster(con: sqlite3.Connection, name: str, team_id: int) -> bool:
+    """Could an unmatched name be someone on this roster under another spelling? True if any name part is shared."""
+    def parts(x: str) -> set[str]:
+        return {squash(w) for w in re.split(r"[\s,\-]+", x)} - {"", "jr", "sr", "ii", "iii", "iv", "v"}
+
+    roster = rows(con, """SELECT p.display_name FROM players p JOIN team_roster_history r USING(player_id)
+        WHERE r.valid_to IS NULL AND r.team_id=?""", (team_id,))
+    return not roster or any(parts(name) & parts(p["display_name"]) for p in roster)
 
 
 def match_game(con: sqlite3.Connection, home_id: int, away_id: int, tip_iso: str) -> str | None:
